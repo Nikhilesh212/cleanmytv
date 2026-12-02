@@ -36,6 +36,12 @@ caution over speed: for a typo or an obvious one-liner, use judgment.
 - For multi-step work, state a short plan with a check on each step.
 - Done means the "Before opening a PR" checks in AGENTS.md pass, plus a real-TV screenshot for anything on screen.
 
+## Commits
+
+- One short title line, `area: what changed` as in AGENTS.md. Add a body sentence only when the title can't
+  carry the why.
+- The person is the sole author: leave out any `Co-Authored-By` trailer or other Claude/AI attribution.
+
 ## Agent skills
 
 ### Issue tracker
