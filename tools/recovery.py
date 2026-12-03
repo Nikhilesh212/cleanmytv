@@ -52,6 +52,10 @@ NOTHING_RECORDED = "Nothing was recorded and nothing was sent to the TV."
 # was on, restoring Home to it would leave the stock launcher's Home unused, so restore goes back to the
 # stock one instead. When the stock launcher was already off then, this launcher keeps Home (#1714).
 CUSTOM_LAUNCHER = "com.gathin.tvhome"
+# Its Home activity's class, which stays the same under every applicationId launcher/app/build.gradle builds with
+# (-PlauncherApplicationId: com.ts.launcher, com.coocaa.tvhome), so the class, not the package, says a Home is this
+# project's launcher (#3703).
+CUSTOM_LAUNCHER_ACTIVITY = CUSTOM_LAUNCHER + ".MainActivity"
 # The stock launchers launcher/build-and-install.sh knows (its KNOWN_STOCK_LAUNCHERS). save() records
 # the state of each one installed, listed or not, so restore turns one back on only when it was on
 # before cleanup (#1714). tests/test_restore_stock_launcher.py keeps the two lists in step.
@@ -80,6 +84,12 @@ VERSION = 1
 # And com.android.location.fused: a TCL 43S5400A (V325) boot-looped into recovery with only it off (#2803).
 CORE_RE = re.compile(r"^(android|android\.ext\.(services|shared)|com\.(google\.)?android\.sdksandbox|com\.android\.location\.fused|com\.android\.systemui|com\.android\.shell|com\.android\.phone|com\.android\.settings|com\.android\.tv\.settings|com\.(google\.)?android\.(permissioncontroller|packageinstaller|ext\.services|ext\.shared|modulemetadata)|com\.google\.android\.overlay\.modules.*|com\.android\.providers\..*|com\.cltv\.mal|com\.mediatek\.(tis|tv\.service|tv\.agent))$")
 CORE_OK = re.compile(r"^com\.android\.providers\.(calendar|contacts|userdictionary|blockednumber)$")
+
+
+def is_custom_launcher(component):
+    """Whether a package/activity component is this project's launcher, whatever package it was built as."""
+    package, _, activity = (component or "").partition("/")
+    return (package + activity if activity.startswith(".") else activity) == CUSTOM_LAUNCHER_ACTIVITY
 
 
 def core_packages(names):
@@ -665,7 +675,7 @@ def restore_commands(list_path, stock, host):
     fallback_state = states.get(fallback)
 
     home = record.get("home")
-    if home and home.split("/", 1)[0] != CUSTOM_LAUNCHER:
+    if home and not is_custom_launcher(home):
         commands.append(f"cmd package set-home-activity --user 0 {home}")
     elif home and fallback_state != "enabled":
         # This project's launcher owned Home and the stock launcher was not on: Home stays where it

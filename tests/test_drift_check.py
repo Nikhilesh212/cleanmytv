@@ -448,6 +448,35 @@ class DriftCheckTest(unittest.TestCase):
         self.assertIn("launcher/build-and-install.sh", result.stdout)
         self.assertNotIn("set-home-activity", " ".join(self.sent()))
 
+    def test_home_on_the_stock_launcher_is_drift_under_another_launcher_id(self):
+        # #3703: a launcher built with -PlauncherApplicationId=com.coocaa.tvhome keeps its class,
+        # com.gathin.tvhome.MainActivity. check.py looked for com.gathin.tvhome only, found it missing, and an
+        # update that handed Home back to a stock launcher the list leaves out read as "nothing drifted".
+        self.write_list(["com.example.music", "com.example.store"])
+        self.tv(installed=["com.example.music", "com.example.store", STOCK, RENAMED],
+                disabled=["com.example.music", "com.example.store"],
+                home=f"{STOCK}/.MainActivity", home_activities=[f"{STOCK}/.MainActivity", RENAMED_HOME])
+        result = self.run_check(str(self.list_path))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"Home is {STOCK}/.MainActivity, not {RENAMED}", result.stdout)
+
+    def test_the_launcher_under_another_id_on_home_is_not_drift(self):
+        self.tv(installed=["com.example.music", "com.example.store", STOCK, RENAMED],
+                home=RENAMED_HOME, home_activities=[RENAMED_HOME, f"{STOCK}/.MainActivity"])
+        result = self.run_check(str(self.list_path))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("nothing drifted", result.stdout)
+
+    def test_fix_puts_the_launcher_under_another_id_back_on_home(self):
+        # With another launcher answering HOME first, --fix took candidates[0] (#3703).
+        self.tv(installed=["com.example.music", "com.example.store", STOCK, FORK, RENAMED],
+                home=f"{STOCK}/.MainActivity",
+                home_activities=[f"{STOCK}/.MainActivity", f"{FORK}/.MainActivity", RENAMED_HOME])
+        result = self.run_check("--fix", str(self.list_path))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"Home: set to {RENAMED_HOME}", result.stdout)
+        self.assertEqual(self.sent(), [f"cmd package set-home-activity --user 0 {RENAMED_HOME}"])
+
     def test_unreachable_tv_is_not_drift(self):
         self.tv(unreachable=True)
         result = self.run_check(str(self.list_path))
@@ -489,6 +518,10 @@ class DriftCheckTest(unittest.TestCase):
 
 
 FORK = "com.example.forklauncher"
+# This project's launcher built with another applicationId (launcher/app/build.gradle -PlauncherApplicationId, as
+# docs/devices/skyworth-7t861-a23.md asks for): the package moves, its activity class does not (#3703).
+RENAMED = "com.coocaa.tvhome"
+RENAMED_HOME = f"{RENAMED}/com.gathin.tvhome.MainActivity"
 COMMON_LAUNCHERS = ["com.example.music", "com.example.store", STOCK, CUSTOM, FORK]
 # The first-run wizard's app, which owns the Wi-Fi network a TV saved during setup.
 SETUP = "com.google.android.tungsten.setupwraith"

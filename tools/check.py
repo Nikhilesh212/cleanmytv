@@ -155,8 +155,17 @@ def launcher_to_use(dev, listed, preferred=None):
                   and not FALLBACK_HOME_RE.search(c) and not FACTORY_HOME_RE.search(home_of(c))]
     if not candidates:
         return None
-    own = [c for c in candidates if home_of(c) == recovery.CUSTOM_LAUNCHER]
+    own = [c for c in candidates if recovery.is_custom_launcher(c)]
     return own[0] if own else candidates[0]
+
+
+def own_launcher(dev):
+    """The package this project's launcher answers HOME under, which -PlauncherApplicationId can move (#3703).
+
+    None when no HOME activity is its class (not installed, or disabled): expected_launcher then falls back to
+    the default id, as before.
+    """
+    return next((home_of(c) for c in home_activities(dev) if recovery.is_custom_launcher(c)), None)
 
 
 def expected_launcher(installed, preferred=None):
@@ -184,7 +193,7 @@ def inspect(dev, listed, preferred=None):
     # Home on a package the list disables is drift, and so is Home anywhere but the launcher we
     # expect: build-and-install.sh disables the stock launcher instead of naming it in the list, so
     # an update that turns it back on and hands it Home matches no line of the list at all (#434).
-    expected = expected_launcher(installed, preferred)
+    expected = expected_launcher(installed, preferred or own_launcher(dev))
     home_drifted = (home is None or home_of(home) in set(listed)
                     or (expected is not None and home_of(home) != expected))
     return installed, disabled, home, back_on, gone, home_drifted, expected
