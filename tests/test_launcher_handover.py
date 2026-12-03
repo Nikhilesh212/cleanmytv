@@ -49,6 +49,8 @@ state = load()
 
 
 def run(command):
+    if state["link_dead"]:
+        raise LinkLost()
     if "pm install" in command:
         state["home"] = state.get("home_after_install", state["home"])
         return "Success\n"
@@ -126,7 +128,13 @@ def main():
     for command in commands:
         state["commands"].append(command)
         try:
-            sys.stdout.write(run(command))
+            out = run(command)
+            # The TV ran the command, then the link dropped before its answer came back: tv.py exits
+            # non-zero, and every later command fails too unless the link comes back.
+            if state["drop_at"] and state["drop_at"] in command:
+                state["link_dead"] = not state["link_returns"]
+                raise LinkLost()
+            sys.stdout.write(out)
         except LinkLost:
             save()
             sys.stderr.write("adb: connection reset by peer\n")
@@ -177,6 +185,9 @@ class HandoverTest(unittest.TestCase):
             "enable_fails": False,
             "drop_after_handover": False,
             "link_lost": False,
+            "drop_at": None,
+            "link_dead": False,
+            "link_returns": False,
             "second_home": False,
             "foreign_home": False,
             "commands": [],
@@ -231,6 +242,42 @@ class HandoverTest(unittest.TestCase):
         self.assertIn("stopped answering", result.stderr)
         self.assertIn("recovery is incomplete", result.stderr)
         self.assertTrue(any("pm enable --user 0" in c for c in state["commands"]))
+        text = self.record()
+        self.assertIsNotNone(text, "an unreachable TV needs the recovery commands on disk")
+        self.assertIn("pm enable --user 0 com.google.android.tvlauncher", text or "")
+
+    def test_link_that_drops_on_the_disable_batch_still_reaches_the_rollback(self):
+        # tv.py --batch exits non-zero when the link drops, and pm disable-user may already have run. Under
+        # set -e the script stopped there: no Home check, no rollback and no handover file, with the stock
+        # launcher off. build-and-install.ps1 warns and goes on to the Home check instead.
+        result, state = self.handover(drop_at="pm disable-user")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(state["stock_disabled"])
+        self.assertIn("stopped answering", result.stderr)
+        self.assertIn("recovery is incomplete", result.stderr)
+        self.assertTrue(any("pm enable --user 0" in c for c in state["commands"]), "the rollback is tried")
+        text = self.record()
+        self.assertIsNotNone(text, "an unreachable TV needs the recovery commands on disk")
+        self.assertIn("pm enable --user 0 com.google.android.tvlauncher", text or "")
+
+    def test_link_that_comes_back_after_the_disable_batch_finishes_the_handover(self):
+        # Only the batch's answer was lost: the Home check finds the new launcher and the install goes on.
+        result, state = self.handover(drop_at="pm disable-user", link_returns=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tv.py --batch failed", result.stderr)
+        self.assertIn("Installed.", result.stdout)
+        self.assertTrue(state["stock_disabled"])
+        self.assertEqual(state["home"], NEW_HOME)
+        self.assertIsNone(self.record())
+
+    def test_claimants_query_that_fails_still_reaches_the_rollback(self):
+        # Home answers with the chooser after set-home-activity said Success, and the link drops on the
+        # claimants query. Under set -o pipefail that assignment stopped the script before the rollback.
+        result, state = self.handover(second_home=True, drop_at="query-activities")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Installed.", result.stdout)
+        self.assertIn("not to the new launcher", result.stderr)
+        self.assertTrue(any("pm enable --user 0" in c for c in state["commands"]), "the rollback is tried")
         text = self.record()
         self.assertIsNotNone(text, "an unreachable TV needs the recovery commands on disk")
         self.assertIn("pm enable --user 0 com.google.android.tvlauncher", text or "")

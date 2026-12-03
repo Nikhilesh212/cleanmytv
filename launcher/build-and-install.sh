@@ -196,11 +196,14 @@ if ! printf '%s' "$START_OUT" | grep -qF 'Status: ok' || printf '%s' "$START_OUT
   echo "ERROR: the new launcher did not start (see above); $STOCK_LAUNCHER was left enabled." >&2
   exit 1
 fi
+# A failed batch is not fatal here: a link that drops after pm disable-user leaves the stock launcher
+# disabled, so go on to the Home check, which rolls back when Home is not ours (as the .ps1 does).
 printf '%s\n' \
   "pm grant $APP_ID android.permission.ACCESS_FINE_LOCATION 2>/dev/null; echo location-granted" \
   "cmd package compile -m speed -f $APP_ID" \
   "$DISABLE_STOCK" \
-  | "$PY" -I ../tools/tv.py --batch
+  | "$PY" -I ../tools/tv.py --batch \
+  || echo "WARNING: tv.py --batch failed (exit code $?); checking where Home ended up." >&2
 
 # set-home-activity on its own, so its result is read: our launcher is a HOME candidate whenever it
 # is installed, so the chooser check below cannot tell a successful switch from a failed one on its
@@ -262,7 +265,7 @@ HOME_NOW=$(query_home)
 # rollback below.
 if [ "$HOME_NOW" = android ] && [ "$SET_HOME_OK" = yes ]; then
   CLAIMANTS=$("$PY" -I ../tools/tv.py 'cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME' \
-    | tr -d '\r' | grep -o '[A-Za-z0-9_.]*/' | tr -d / | sort -u)
+    | tr -d '\r' | grep -o '[A-Za-z0-9_.]*/' | tr -d / | sort -u) || CLAIMANTS=""
   if printf '%s\n' "$CLAIMANTS" | grep -qx "$APP_ID"; then
     HOME_NOW=$APP_ID/chooser
     echo "Home is Android's chooser; set-home-activity reported Success and $APP_ID is a registered HOME candidate (a second launcher also claims Home), so the handover is kept."
