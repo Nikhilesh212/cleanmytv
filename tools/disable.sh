@@ -41,12 +41,20 @@ cd "$(dirname "$0")/.."
 # The safety overrides are read from the environment. `FORCE_HOME=1 tools/disable.sh ...` lasts one
 # command, but an exported value stays set for the shell and reaches child processes (check.py --fix).
 # Say which ones are on: without it, a later run skips its safety check and nothing in the output says
-# why (#1845).
+# why (#1845). Only 1 turns one on, as build-and-install.sh reads its own switches: FORCE_HOME=0 reads as
+# "off", and it used to switch the Home guard off like any other value.
 for override in FORCE_SETUPWRAITH FORCE_HOME TVINPUT_ALLOW HANDLERS_ALLOW; do
-  if [ -n "${!override:-}" ]; then
-    echo "note: $override=${!override} is set; the safety check it overrides stays off until it is" >&2
-    echo "cleared (unset $override)." >&2
-  fi
+  case "${!override:-}" in
+    "") ;;
+    1)
+      echo "note: $override=1 is set; the safety check it overrides stays off until it is" >&2
+      echo "cleared (unset $override)." >&2
+      ;;
+    *)
+      echo "note: $override=${!override} is ignored: only $override=1 turns its safety check off, so" >&2
+      echo "the check stays on (unset $override)." >&2
+      ;;
+  esac
 done
 PY=tools/venv/bin/python
 [ -x "$PY" ] || PY=tools/venv/Scripts/python.exe
@@ -106,7 +114,7 @@ fi
 # Skip it until the network has been forgotten and re-joined in Settings (it then belongs to
 # android.uid.system). FORCE_SETUPWRAITH=1 disables it anyway, e.g. on Ethernet.
 SETUP=com.google.android.tungsten.setupwraith
-if printf '%s\n' "$PKGS" | grep -x "$SETUP" >/dev/null && [ -z "${FORCE_SETUPWRAITH:-}" ]; then
+if printf '%s\n' "$PKGS" | grep -x "$SETUP" >/dev/null && [ "${FORCE_SETUPWRAITH:-}" != 1 ]; then
   # Be safe: if we cannot read the owners (tv.py failed, timed out, or showed no network at all),
   # do not disable setupwraith, so the TV cannot lose the network it is on.
   WIFI="$("$PY" -I tools/tv.py "dumpsys wifi")" || WIFI=""
@@ -170,7 +178,7 @@ home_launchers() {
 }
 HOME_PKG=""
 HOME_CHOOSER=""
-if [ -z "${FORCE_HOME:-}" ] && [ -n "$PKGS" ]; then
+if [ "${FORCE_HOME:-}" != 1 ] && [ -n "$PKGS" ]; then
   HOME_PKG=$("$PY" -I tools/tv.py "$HOME_QUERY" 2>/dev/null | tail -n 1 | tr -d '\r' | cut -d/ -f1) || HOME_PKG=""
   # "android" is the chooser: the TV did answer, Home just has no default. Remember it for the message
   # below, which runs after HOME_PKG is cleared.
@@ -254,7 +262,7 @@ fi
 # Neither query named Home, so the guard above could only go by the apps that answer Home. Say so: a
 # silent fallback looks exactly like a check that passed, and on a set too old for the launcher there
 # is nothing to lose by keeping every listed package (#795).
-if [ -n "$PKGS" ] && [ -z "$HOME_PKG" ] && [ -z "${FORCE_HOME:-}" ]; then
+if [ -n "$PKGS" ] && [ -z "$HOME_PKG" ] && [ "${FORCE_HOME:-}" != 1 ]; then
   if [ -n "$HOME_CHOOSER" ]; then
     echo "Home has no default on this TV (resolve-activity answered \"android\", the chooser), so the Home" >&2
     echo 'guard went by the apps that answer Home instead.' >&2
@@ -281,7 +289,7 @@ fi
 # stays out of this guard on purpose: the command is missing on the older firmware this repo also covers,
 # and a guard that fails open costs someone their HDMI ports. So the skip still goes by the permission,
 # and the message tells the owner how to tell a false positive from the real thing.
-if [ -n "$PKGS" ] && [ -z "${TVINPUT_ALLOW:-}" ]; then
+if [ -n "$PKGS" ] && [ "${TVINPUT_ALLOW:-}" != 1 ]; then
   # One round trip: the loop runs on the TV, where `dumpsys package` prints the permissions a package
   # asks for. Every name was checked as a bare package name above, so none of them can add shell syntax
   # here. </dev/null so the client cannot read this script's stdin (that is the piped batch below);
@@ -364,7 +372,7 @@ fi
 # the input tiles do nothing and Settings does not open, which on a set with no Settings button on the
 # remote leaves no way to turn ADB back on (a Sony KDL-43W800G lost its inputs, a Sony W800C its
 # Settings). Ask the TV which apps answer instead of going by name; HANDLERS_ALLOW=1 disables them anyway.
-if [ -n "$PKGS" ] && [ -z "${HANDLERS_ALLOW:-}" ]; then
+if [ -n "$PKGS" ] && [ "${HANDLERS_ALLOW:-}" != 1 ]; then
   Q='cmd package query-activities --brief'
   # The two lists are split at the "==" line; `; true` so a firmware without a match still answers.
   if HANDLERS="$("$PY" -I tools/tv.py \

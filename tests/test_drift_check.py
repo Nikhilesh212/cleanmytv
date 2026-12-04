@@ -383,6 +383,26 @@ class DriftCheckTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(f"pm disable-user --user 0 {MEDIATEK_INPUT}", self.sent())
 
+    def test_fix_keeps_an_input_driver_on_with_TVINPUT_ALLOW_0(self):
+        # Only 1 turns an override on, as in disable.sh: 0 used to switch the input-driver check off.
+        self.write_list([MEDIATEK_INPUT])
+        self.tv(installed=BASE + [MEDIATEK_INPUT],
+                disabled=["com.example.music", "com.example.store", STOCK],
+                input_drivers=[MEDIATEK_INPUT])
+        result = self.run_check("--fix", str(self.list_path), env={"TVINPUT_ALLOW": "0"})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn(f"pm disable-user --user 0 {MEDIATEK_INPUT}", self.sent())
+        self.assertIn("TVINPUT_ALLOW=0 is ignored: only TVINPUT_ALLOW=1 turns", result.stderr)
+
+    def test_fix_keeps_setupwraith_on_with_FORCE_SETUPWRAITH_0(self):
+        self.write_list([SETUP])
+        self.tv(installed=BASE + [SETUP], disabled=["com.example.store", STOCK],
+                wifi=f" cuid=10031 cname={SETUP}:10031 allowAutojoin=true")
+        result = self.run_check("--fix", str(self.list_path), env={"FORCE_SETUPWRAITH": "0"})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn(f"pm disable-user --user 0 {SETUP}", self.sent())
+        self.assertIn("FORCE_SETUPWRAITH=0 is ignored", result.stderr)
+
     def test_fix_reads_a_package_that_asks_for_nothing_as_no_input_driver(self):
         # #2398: from Android 6.0 a readable dump with no requested block asks for nothing, so --fix
         # disables it as disable.sh does; Lollipop prints no block for packages that do ask (#1753),

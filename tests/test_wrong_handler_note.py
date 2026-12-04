@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = {
     "disable.sh": "${HANDLERS_ALLOW:-}",
     "disable.ps1": "$env:HANDLERS_ALLOW",
-    "check.py": 'os.environ.get("HANDLERS_ALLOW")',
+    "check.py": 'override_on("HANDLERS_ALLOW")',
 }
 # The app that took HDMI 1 on the RCA set, and how `query-activities --brief` named it there.
 ES = "com.estrongs.android.pop"
