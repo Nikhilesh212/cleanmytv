@@ -23,10 +23,11 @@ $env:TV_HOST = $TvHost
 # (#1845): a value meant for one TV and one list must not silently skip the setupwraith, Home,
 # input-driver and input/Settings guards of every later run in the same window, including
 # `check.py --fix`. TV_HOST stays: it is per window by design.
-$forceSetupwraith = [bool]$env:FORCE_SETUPWRAITH
-$forceHome = [bool]$env:FORCE_HOME
-$tvinputAllow = [bool]$env:TVINPUT_ALLOW
-$handlersAllow = [bool]$env:HANDLERS_ALLOW
+# Only 1 turns one on, as in disable.sh: [bool] made any value true, "0" and "false" included.
+$forceSetupwraith = $env:FORCE_SETUPWRAITH -eq '1'
+$forceHome = $env:FORCE_HOME -eq '1'
+$tvinputAllow = $env:TVINPUT_ALLOW -eq '1'
+$handlersAllow = $env:HANDLERS_ALLOW -eq '1'
 # Name each one as it was set and say how to clear it (#1845): with `powershell ... -File` the script
 # runs in a child process, so removing it here does not clear the caller's window.
 $overrideCost = [ordered]@{
@@ -37,8 +38,10 @@ $overrideCost = [ordered]@{
 }
 foreach ($name in $overrideCost.Keys) {
     $value = [Environment]::GetEnvironmentVariable($name)
-    if ($value) {
+    if ($value -eq '1') {
         Write-Warning "$name=$value is set: the safety check it overrides stays off for this run only ($($overrideCost[$name])). If this note comes back on the next run, clear it in your window with Remove-Item env:$name."
+    } elseif ($value) {
+        Write-Warning "$name=$value is ignored: only $name=1 turns its safety check off, so the check stays on. Clear it in your window with Remove-Item env:$name."
     }
     Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue
 }
