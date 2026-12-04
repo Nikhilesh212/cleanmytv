@@ -303,9 +303,15 @@ if [ -n "$PKGS" ] && [ -z "${TVINPUT_ALLOW:-}" ]; then
   # Android's watchdog switching every dump off (HUNG). A dump with neither block nor error (NOCHK) is
   # one the guard cannot read: either way the package is kept off the batch below instead of passing
   # silently.
+  # The marker echoed after `; true` is what proves the loop ran: tv.py exits 0 even when the TV's shell
+  # rejected the loop, and its empty answer read as "no input drivers" (#3186, as disable.ps1 does).
+  # Only a line that is the marker and nothing else counts.
+  TV_MARKER="cleanyourtv-tvinput-$$-$RANDOM"
   if TV_HW="$("$PY" -I tools/tv.py \
-      "s=\$(getprop ro.build.version.sdk); for p in $NAMES; do d=\$(dumpsys package \$p 2>/dev/null); case \$d in *'requested permissions:'*) printf '%s\n' \"\$d\" | sed -n -E '/requested permissions:/,/(install|runtime) permissions:|User [0-9]+:/p' | grep -q TV_INPUT_HARDWARE && echo \$p;; *'grantedPermissions:'*) printf '%s\n' \"\$d\" | sed -n -E '/grantedPermissions:/,/(install|runtime) permissions:|User [0-9]+:/p' | grep -q TV_INPUT_HARDWARE && echo \$p;; *'Service Resolver Table:'*) printf '%s\n' \"\$d\" | grep -q 'android.media.tv.TvInputService' && echo \$p;; *'Unable to find'*) :;; *'hung system process'*) echo \"HUNG \$p\";; *\"Package [\$p]\"*) [ \"\${s:-0}\" -ge 23 ] 2>/dev/null || echo \"NOCHK \$p\";; *) echo \"NOCHK \$p\";; esac; done; true" \
-      </dev/null 2>/dev/null | tr -d '\r')"; then
+      "s=\$(getprop ro.build.version.sdk); for p in $NAMES; do d=\$(dumpsys package \$p 2>/dev/null); case \$d in *'requested permissions:'*) printf '%s\n' \"\$d\" | sed -n -E '/requested permissions:/,/(install|runtime) permissions:|User [0-9]+:/p' | grep -q TV_INPUT_HARDWARE && echo \$p;; *'grantedPermissions:'*) printf '%s\n' \"\$d\" | sed -n -E '/grantedPermissions:/,/(install|runtime) permissions:|User [0-9]+:/p' | grep -q TV_INPUT_HARDWARE && echo \$p;; *'Service Resolver Table:'*) printf '%s\n' \"\$d\" | grep -q 'android.media.tv.TvInputService' && echo \$p;; *'Unable to find'*) :;; *'hung system process'*) echo \"HUNG \$p\";; *\"Package [\$p]\"*) [ \"\${s:-0}\" -ge 23 ] 2>/dev/null || echo \"NOCHK \$p\";; *) echo \"NOCHK \$p\";; esac; done; true; echo $TV_MARKER" \
+      </dev/null 2>/dev/null | tr -d '\r')" \
+      && printf '%s\n' "$TV_HW" | grep -xF "$TV_MARKER" >/dev/null; then
+    TV_HW="$(printf '%s\n' "$TV_HW" | grep -vxF "$TV_MARKER" || true)"
     # Packages whose dump shows neither block: keep them enabled (a black input is easy to blame on
     # the cable, and the ports are the one thing the owner cannot test from here) and say why.
     # Dumps switched off by the watchdog: every package answers the same, and the cure is a reboot,
