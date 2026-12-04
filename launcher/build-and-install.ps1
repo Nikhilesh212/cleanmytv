@@ -58,6 +58,14 @@ if (-not $gradleNamespace) { $gradleNamespace = $gradleDefault }
 $appClassPrefix = if ($appId -eq $gradleNamespace) { '.' } else { "$gradleNamespace." }
 if ($LauncherApplicationId) { Write-Host "Building under applicationId $appId (-LauncherApplicationId; classes stay in $gradleNamespace)" }
 
+# A -StockLauncher passed in is disabled once the new launcher has started, and the refusal further down lists
+# every HOME claimant, setupwraith, com.android.tv.settings and this launcher among them. Refuse a core
+# package, a setup wizard, a settings app, a factory test or $appId itself before anything is built or
+# changed (tools\recovery.py).
+if ($StockLauncher -and $StockLauncher -ne 'none') {
+    & $py -I (Join-Path $PSScriptRoot '..\tools\recovery.py') --check-stock $StockLauncher $appId
+    if ($LASTEXITCODE -ne 0) { throw "-StockLauncher $StockLauncher was refused (see above)" }
+}
 # SKIP_BUILD=1 installs the APK already built (tools\docker-build.ps1 builds it in Docker, with no JDK here).
 if ($env:SKIP_BUILD -ne '1') {
     if (-not $env:JAVA_HOME -or -not (Test-Path "$env:JAVA_HOME\bin\java.exe")) {

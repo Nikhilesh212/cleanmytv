@@ -4,6 +4,8 @@
     recovery.py --save <debloat list>                read the TV and write the record
     recovery.py --commands <list> [stock launcher]   print a batch for tools/tv.py --batch that puts
                                                      the recorded states back
+    recovery.py --check-stock <package> [launcher]   refuse a stock launcher launcher/build-and-install
+                                                     must not disable; needs no TV
     recovery.py --help                               this text; needs no TV
 
 Both read the record for this TV and list, and the record is one file per TV and list named after
@@ -27,7 +29,8 @@ record a package that was absent then and is installed and enabled now as enable
 Exit codes: 2 is a run that never asked the TV anything - no TV_HOST, a checkout without tools/venv,
 or a TV that was not reached - and it prints tv.py's own sentence before it stops; 0 the record was
 written, or kept as it was, or --help printed this text; 1 anything else that stopped the run, such
-as a save that read the TV and then failed, or a list or stock launcher name --commands refuses.
+as a save that read the TV and then failed, or a list or stock launcher name --commands or
+--check-stock refuses.
 disable.sh stops on any non-zero: no record, nothing disabled.
 """
 import hashlib
@@ -85,6 +88,29 @@ CORE_OK = re.compile(r"^com\.android\.providers\.(calendar|contacts|userdictiona
 def core_packages(names):
     """The names in a list that must never be disabled, in list order."""
     return [n for n in names if CORE_RE.match(n) and not CORE_OK.match(n)]
+
+
+def stock_refusal(name, launcher=None):
+    """Why launcher/build-and-install must not disable `name` as the stock launcher, or None.
+
+    The install script disables the package it is given once the new launcher (`launcher`, its
+    applicationId) has started, and its own refusal lists every HOME claimant, setupwraith, the
+    settings app and that launcher among them, as a package to pass. The name also ends up inside a
+    command run by the TV's shell.
+    """
+    if not PACKAGE_RE.fullmatch(name):
+        return "it is not a package name"
+    if name == launcher:
+        return "it is the launcher this script installs"
+    if name == "com.google.android.tungsten.setupwraith":
+        return ("it is Google TV's setup wizard, not a launcher, and disabling it deletes a saved Wi-Fi "
+                "network it owns, which takes the TV off Wi-Fi and ADB. Put it in the debloat list instead: "
+                "tools/disable.sh checks dumpsys wifi first (README, Troubleshooting)")
+    if core_packages([name]):
+        return "it is a core Android or TV middleware package, and without it the TV may not boot again (#884)"
+    if name in NOT_LAUNCHERS or FACTORY_HOME_RE.search(name):
+        return "it answers Home without being a launcher (a setup wizard, a settings app or a factory test)"
+    return None
 
 
 def read_list(path):
@@ -731,6 +757,14 @@ def main():
     if args[:1] in (["-h"], ["--help"]):
         print((__doc__ or "").strip())
         return 0
+    if len(args) in (2, 3) and args[0] == "--check-stock":
+        why = stock_refusal(args[1], args[2] if len(args) == 3 else None)
+        if why:
+            sys.stderr.write(f"refusing {args[1]} as the stock launcher to disable: {why}.\n"
+                             "Nothing was built or changed on the TV. Pass the launcher that owns Home, "
+                             "or none to disable nothing.\n")
+            return 1
+        return 0
     host = os.environ.get("TV_HOST", "")
     if len(args) == 2 and args[0] == "--save":
         return save(args[1], host)
@@ -747,7 +781,8 @@ def main():
             print(command)
         return 0
     sys.stderr.write("usage: recovery.py --save <debloat list>\n"
-                     "       recovery.py --commands <debloat list> [stock launcher package]\n")
+                     "       recovery.py --commands <debloat list> [stock launcher package]\n"
+                     "       recovery.py --check-stock <stock launcher package> [launcher package]\n")
     return 2
 
 

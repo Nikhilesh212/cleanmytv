@@ -52,6 +52,13 @@ fi
 if [ -n "$LAUNCHER_APPLICATION_ID" ]; then
   echo "Building under applicationId $APP_ID (LAUNCHER_APPLICATION_ID; classes stay in $APP_CLASS_PKG)"
 fi
+# A STOCK_LAUNCHER passed in is disabled once the new launcher has started, and the refusal further down
+# lists every HOME claimant, setupwraith, com.android.tv.settings and this launcher among them. Refuse a
+# core package, a setup wizard, a settings app, a factory test or $APP_ID itself before anything is built
+# or changed (tools/recovery.py).
+if [ -n "${STOCK_LAUNCHER:-}" ] && [ "$STOCK_LAUNCHER" != none ]; then
+  "$PY" -I "$TOOLS/recovery.py" --check-stock "$STOCK_LAUNCHER" "$APP_ID" || exit 1
+fi
 # SKIP_BUILD=1 installs the APK already built (tools/docker-build.sh builds it in Docker, with no JDK here).
 if [ "${SKIP_BUILD:-}" != 1 ]; then
 # macOS: java_home or Homebrew; Linux: the java on PATH.

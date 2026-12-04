@@ -19,19 +19,33 @@ the run first. It now stops there. It also refuses a launcher argument that the 
 is no launcher: `--fix <list> com.google.android.tungsten.setupwraith` set Home to the
 RecoveryActivity and called it fixed.
 
-The disable cases borrow the fake TV of tests/test_home_guard.py and the check.py cases the one of
-tests/test_drift_check.py. The PowerShell cases need `pwsh` on PATH and skip without it; CI's Ubuntu
-runner has it.
+launcher/build-and-install.sh and .ps1 disabled whatever STOCK_LAUNCHER (-StockLauncher) named, with no
+check, although their own refusal lists every HOME claimant, setupwraith and com.android.tv.settings
+among them, and asks for "STOCK_LAUNCHER=<package to disable>". setupwraith passed there took the saved
+Wi-Fi network with it, past the dumpsys wifi check disable.sh makes, and a core package can stop Android
+booting (#884). Both now ask tools/recovery.py --check-stock first, before anything is built or sent.
+
+The disable cases borrow the fake TV of tests/test_home_guard.py, the check.py cases the one of
+tests/test_drift_check.py and the install cases the one of tests/test_launcher_handover.py. The PowerShell
+cases need `pwsh` on PATH and skip without it; CI's Ubuntu runner has it.
 
 Run from the repository root: python3 -m unittest discover -s tests -v
 """
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_drift_check as drift  # noqa: E402
 import test_home_guard as guard  # noqa: E402
+import test_launcher_handover as install  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+PWSH = shutil.which("pwsh")
 
 SETUP = "com.google.android.tungsten.setupwraith"
 LAUNCHERX = "com.google.android.apps.tv.launcherx"
@@ -186,6 +200,97 @@ class CheckFixKeepsHomeWhileSetupwraithStays(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn("without being a launcher", result.stderr)
                 self.assertEqual(self.sent(), [])
+
+
+
+class InstallRefusesAStockLauncherThatIsNoLauncher(unittest.TestCase):
+    handover = install.HandoverTest.handover
+    # What the install script's own refusal can list as a HOME candidate without it being a launcher, and
+    # core packages, which no run may disable.
+    REFUSED = (SETUP, "com.android.tv.settings", "com.android.settings", "com.android.provision",
+               "com.duokan.factorytest", "com.android.systemui", "com.android.permissioncontroller")
+
+    def setUp(self):
+        install.HandoverTest.setUp(self)
+        # The fake TV stands in for the venv's Python; recovery.py runs for real.
+        shutil.copy2(ROOT / "tools" / "recovery.py", self.base / "tools" / "recovery.py")
+        client, fake = self.base / "tools" / "venv" / "bin" / "python", self.base / "fake_tv.py"
+        client.write_text(f'#!/bin/sh\ncase "$2" in *recovery.py) exec "{sys.executable}" "$@" ;; esac\n'
+                          f'exec "{sys.executable}" "{fake}" "$@"\n')
+
+    def refused(self, stock, env_extra=None):
+        result, state = self.handover(env_extra=dict(env_extra or {}, STOCK_LAUNCHER=stock))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"refusing {stock} as the stock launcher to disable", result.stderr)
+        # The minSdk query reads a property; nothing else reaches the TV, and nothing is built.
+        self.assertEqual([c for c in state["commands"] if not c.startswith("getprop ")], [])
+        self.assertFalse((self.launcher / "app").exists(), "nothing is built")
+        return result
+
+    def test_sh_refuses_before_anything_is_built_or_changed(self):
+        for stock in self.REFUSED + ("x;reboot",):
+            with self.subTest(stock=stock):
+                self.refused(stock)
+
+    def test_sh_refuses_the_launcher_it_installs(self):
+        # The refusal for an unknown Home lists this launcher too once it is installed; disabling it would
+        # follow its own start.
+        self.refused("com.gathin.tvhome")
+        self.refused("com.ts.launcher", {"LAUNCHER_APPLICATION_ID": "com.ts.launcher"})
+
+    def test_sh_points_setupwraith_at_the_wifi_check(self):
+        result, _ = self.handover(env_extra={"STOCK_LAUNCHER": SETUP})
+        said = " ".join(result.stderr.split())
+        self.assertIn("dumpsys wifi", said)
+        self.assertIn("tools/disable.sh", said)
+
+    def test_sh_still_disables_a_launcher_passed_in(self):
+        # A known stock launcher, and an OEM one the script does not know, as the refusal invites.
+        for stock in ("com.google.android.tvlauncher", "com.unknown.oem.launcher"):
+            with self.subTest(stock=stock):
+                result, state = self.handover(env_extra={"STOCK_LAUNCHER": stock})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"pm disable-user --user 0 {stock}", state["commands"])
+
+    def test_sh_none_is_not_checked(self):
+        result, state = self.handover(set_home_fails=True, env_extra={"STOCK_LAUNCHER": "none"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("refusing", result.stderr)
+
+    def test_ps1_refuses_the_same_before_anything_is_built_or_sent(self):
+        if not PWSH:
+            raise unittest.SkipTest("build-and-install.ps1 needs pwsh on PATH")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        (base / "launcher" / "app").mkdir(parents=True)
+        shutil.copy2(ROOT / "launcher" / "build-and-install.ps1", base / "launcher")
+        # The script reads minSdk, the applicationId and the namespace from it before the check.
+        shutil.copy2(ROOT / "launcher" / "app" / "build.gradle", base / "launcher" / "app")
+        tools = base / "tools"
+        (tools / "venv" / "Scripts").mkdir(parents=True)
+        shutil.copy2(ROOT / "tools" / "recovery.py", tools / "recovery.py")
+        client = tools / "venv" / "Scripts" / "python.exe"
+        client.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        client.chmod(0o755)
+        env = {k: v for k, v in os.environ.items() if k not in ("STOCK_LAUNCHER", "TV_HOST")}
+        env["SKIP_BUILD"] = "1"
+        for stock in (SETUP, "com.android.tv.settings", "com.gathin.tvhome", "com.google.android.tvlauncher"):
+            with self.subTest(stock=stock):
+                result = subprocess.run([PWSH, "-NoProfile", "-File", str(base / "launcher" / "build-and-install.ps1"),
+                                         "-TvHost", "192.168.1.50", "-StockLauncher", stock],
+                                        cwd=base, env=env, capture_output=True, text=True, timeout=120)
+                said = " ".join((result.stdout + result.stderr).split())
+                self.assertNotEqual(result.returncode, 0, said)
+                # Past the check, the run stops at the APK SKIP_BUILD=1 asks for, which is not there: the
+                # step before the build, the push and everything that changes the TV.
+                past_the_check = "SKIP_BUILD=1 but there is no" in said
+                if stock == "com.google.android.tvlauncher":
+                    self.assertNotIn("refusing", said)
+                    self.assertTrue(past_the_check, said)
+                else:
+                    self.assertIn(f"refusing {stock} as the stock launcher to disable", said)
+                    self.assertFalse(past_the_check, said)
 
 
 if __name__ == "__main__":
