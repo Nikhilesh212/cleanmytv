@@ -168,7 +168,9 @@ points at everything else. The rules for a row are on that page.
 Things that stay in this repo: debloat lists, fixes and small, opt-in features for the reference
 launcher, prompt and tool improvements. A feature that can be its own small app goes in [`addons/`](addons/README.md)
 as a module card. Things that go in the showcase: a second launcher, a
-restyle, a platform port, anything with its own background services or network access.
+restyle, a platform port, a launcher change with its own background services or network access, and an
+add-on built on something [the add-on rules](addons/README.md#rules) do not take. An add-on brings network
+access only when the maintainer invited it, on an issue or the pull request.
 
 ## Pull requests
 

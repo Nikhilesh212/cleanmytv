@@ -147,7 +147,12 @@ TV_HOST=<tv ip> tools/venv/bin/python -I tools/manage.py remove weather
   [`MAINTAINER.md`](../.github/maintainer/MAINTAINER.md)), and a design that needs one lives in its own repository, with one row in
   [`SHOWCASE.md`](../SHOWCASE.md) instead. Network access is asked for in an issue or on the pull
   request before the folder is written, and an add-on whose point is switching wireless debugging
-  back on is held rather than merged.
+  back on is held rather than merged. The add-ons here that use one were merged before this rule was
+  written and stay as exceptions, not precedents: an accessibility service (`frigate-glance`,
+  `sleep-timer`), an overlay (`brightness`, `frigate-glance`, `prayer-times`, `sleep-timer`, `tv-static`,
+  `wake-app`), a boot receiver (those six, `lich-van-nien` and `quiet-hours`) and WRITE_SECURE_SETTINGS
+  (`remote-access`). Of the eleven with network access, the maintainer invited `game-day` (#2102) and
+  `releases` (#3807); the other nine were merged before that rule.
 - **Tested on a real TV.** Say which one in the README and in the table above.
 - **A screenshot.** `addons/<name>/screenshot.jpg`: the add-on on a real TV, its card in the grid or
   its own screen, as a JPEG, 16:9 (1280×720 is plenty) and under 300 KB, shown in the table's
