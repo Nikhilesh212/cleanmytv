@@ -24,12 +24,12 @@ to them for the detail.
   the input/source menu, remote and Bluetooth pairing, the on-screen keyboard, Play Store and Play
   Services. When a package name says nothing, read `dumpsys package <name>`, then ask.
 - **Never disable Android's core packages:** the permission controller, package installer, ext
-  services/shared and module metadata (`com.android.*` and `com.google.android.*`; ext services/shared
-  also as the bare `android.ext.services` and `android.ext.shared`),
+  services/shared and module metadata (as `com.android.*`, `com.google.android.*` or bare `android.ext.*`),
   `com.google.android.overlay.modules*`, `com.android.providers.*` (calendar, contacts, user dictionary
   and blocked numbers aside), `com.android.systemui`, `com.android.shell`, `com.android.phone`,
-  `com.android.settings`, `com.android.tv.settings`, `android`. Without them Android may not boot (#884);
-  `tools/disable.sh`, `disable.ps1` and `check.py --fix` refuse such a list, with no override.
+  `com.android.settings`, `com.android.tv.settings`, `com.android.location.fused`,
+  `com.(google.)android.sdksandbox`, `android` and PROMPT.md's TV middleware. Without them Android may not
+  boot (#884); `tools/disable.sh`, `disable.ps1` and `check.py --fix` refuse such a list, with no override.
 - **Never start a factory or test package** (`com.cvte.tv.hkcfac`, `mediatek.factorymenu.ui` and the like),
   not even to look. On some boards that flips a factory-mode flag the shell cannot undo.
 - **Keep the Home guard.** The stock launcher is disabled only after the new launcher is installed and
