@@ -103,6 +103,17 @@ class RestoreStockLauncherTest(unittest.TestCase):
                       f"android.intent.category.HOME {STOCK}", home[0])
         self.assertLess(sent.index(f"pm enable {STOCK}"), sent.index(home[0]))
 
+    def test_a_stock_launcher_that_was_on_takes_home_from_the_launcher_under_another_id(self):
+        # #3703: the same undo with the launcher built as com.coocaa.tvhome. Its Home was read as some other
+        # launcher's and replayed, so the stock launcher came back on with Home left on this project's launcher.
+        renamed_home = "com.coocaa.tvhome/com.gathin.tvhome.MainActivity"
+        self.disable_then_restore(installed=["com.example.ads", STOCK, "com.coocaa.tvhome"], home=renamed_home)
+        sent = self.sent()
+        self.assertIn(f"pm enable {STOCK}", sent)
+        home = home_commands(sent)
+        self.assertEqual(len(home), 1, sent)
+        self.assertIn(f"android.intent.category.HOME {STOCK}", home[0])
+
     def test_only_installed_stock_launchers_are_recorded(self):
         self.disable_then_restore(installed=["com.example.ads", STOCK], home=f"{STOCK}/.MainActivity")
         packages = self.record()["packages"]
