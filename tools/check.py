@@ -259,6 +259,18 @@ def handler_apps(dev):
     return names(inputs), names(settings)
 
 
+def override_on(name):
+    """Whether FORCE_SETUPWRAITH, TVINPUT_ALLOW or HANDLERS_ALLOW is on: only 1 turns one on, as in disable.sh.
+
+    Any other value is named as ignored, so TVINPUT_ALLOW=0 - which reads as "off" - leaves the check on.
+    """
+    value = os.environ.get(name, "")
+    if value and value != "1":
+        sys.stderr.write(f"note: {name}={value} is ignored: only {name}=1 turns its safety check off, so "
+                         f"the check stays on\n")
+    return value == "1"
+
+
 def safety_checks(dev, names):
     """The names disable.sh would leave enabled, each with the reason, as a list of (name, why).
 
@@ -268,7 +280,7 @@ def safety_checks(dev, names):
     owner who wants the inputs off does not have to remember more switches.
     """
     skipped = []
-    if SETUPWRAITH in names and not os.environ.get("FORCE_SETUPWRAITH"):
+    if SETUPWRAITH in names and not override_on("FORCE_SETUPWRAITH"):
         owns = setupwraith_owns_wifi(dev)
         if owns is not False:
             # Be safe when the TV could not say: a wrong guess here is the TV off the network.
@@ -279,7 +291,7 @@ def safety_checks(dev, names):
                    "could not read which app owns the saved Wi-Fi networks (dumpsys wifi failed or "
                    "showed none); set FORCE_SETUPWRAITH=1 if the TV uses Ethernet")
             skipped.append((SETUPWRAITH, why))
-    if not os.environ.get("TVINPUT_ALLOW"):
+    if not override_on("TVINPUT_ALLOW"):
         sdk = recovery.shell(dev, "getprop ro.build.version.sdk")
         sdk = int(sdk) if sdk.isdigit() else None
         for name in names:
@@ -305,7 +317,7 @@ def safety_checks(dev, names):
                                       "disabled those ports stay black and only a full restore and "
                                       "a cold boot bring them back (set TVINPUT_ALLOW=1 to disable "
                                       "it)"))
-    if not os.environ.get("HANDLERS_ALLOW") and any(n not in {k for k, _ in skipped} for n in names):
+    if not override_on("HANDLERS_ALLOW") and any(n not in {k for k, _ in skipped} for n in names):
         inputs, settings = handler_apps(dev)
         if not settings and not inputs:
             # A working query always has some app answering android.settings.SETTINGS; an empty
