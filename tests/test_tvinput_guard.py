@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # On MediaTek sets this is the package behind every HDMI, AV and tuner input.
 MEDIATEK = "com.mediatek.tvinput"
 LIST = f"# My TV\ncom.example.before\n{MEDIATEK}  # the inputs\ncom.example.after\n"
+# What the run says when the input-driver check did not happen; the other guards have "Could not check" lines too.
+NOT_CHECKED = "Could not check which listed packages drive the HDMI/AV inputs"
 BATCH = ["pm disable-user --user 0 com.example.before",
          f"pm disable-user --user 0 {MEDIATEK}",
          "pm disable-user --user 0 com.example.after",
@@ -25,12 +27,14 @@ BATCH = ["pm disable-user --user 0 com.example.before",
 
 
 class TvInputGuardTest(unittest.TestCase):
-    def run_disable(self, providers, extra_env=None, exit_code=0, eol="\n"):
+    def run_disable(self, providers, extra_env=None, exit_code=0, eol="\n", marker=True):
         """Run the real disable.sh against a fake tv.py client.
 
-        The fake answers the TV_INPUT_HARDWARE lookup with `providers` and tells every other command
-        apart: the ones this test cares about (the batch) land in CAPTURE, the rest are answered the
-        way a working TV would, so the other guards in the script stay out of the way.
+        The fake answers the TV_INPUT_HARDWARE lookup with `providers`, then the loop's completion marker
+        (the word after its last `echo`) as a TV that ran the loop does; marker=False plays a TV whose
+        shell rejected the loop and printed nothing. It tells every other command apart: the ones this
+        test cares about (the batch) land in CAPTURE, the rest are answered the way a working TV would,
+        so the other guards in the script stay out of the way.
         """
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
@@ -43,6 +47,9 @@ class TvInputGuardTest(unittest.TestCase):
             # with a hostile name from the TV, not what sh does with one inside the fake.
             eol_escaped = "\\r\\n" if eol == "\r\n" else "\\n"
             answer = "".join(f"printf '%s{eol_escaped}' {shlex.quote(p)}\n" for p in providers)
+            if marker:
+                answer += ("m=$(printf '%s' \"$*\" | sed -n 's/.*; echo \\([^ ]*\\)$/\\1/p'); "
+                           f"[ -z \"$m\" ] || printf '%s{eol_escaped}' \"$m\"\n")
             if exit_code:
                 answer += f"exit {exit_code}\n"
             client.write_text(
@@ -96,6 +103,23 @@ class TvInputGuardTest(unittest.TestCase):
     def test_disabled_when_the_tv_reports_no_hardware_inputs(self):
         commands, stderr = self.run_disable([])
         self.assertEqual(commands, BATCH)
+        self.assertNotIn("Skipping", stderr)
+        self.assertNotIn(NOT_CHECKED, stderr)
+
+    def test_a_missing_marker_warns_and_keeps_the_list(self):
+        # tv.py exits 0 even when the TV's shell rejected the loop (#3186): with no marker back, an empty
+        # answer is a check that did not run, not "no input drivers". As disable.ps1 does, the run says so
+        # and carries on; TVINPUT_ALLOW=1 stays the explicit bypass.
+        commands, stderr = self.run_disable([], marker=False)
+        self.assertEqual(commands, BATCH)
+        self.assertIn(NOT_CHECKED, stderr)
+        self.assertNotIn("Skipping", stderr)
+
+    def test_a_driver_without_the_marker_is_not_trusted_either(self):
+        # Output that stops before the marker is a loop cut short: it is not read at all, as in disable.ps1.
+        commands, stderr = self.run_disable([MEDIATEK], marker=False)
+        self.assertEqual(commands, BATCH)
+        self.assertIn(NOT_CHECKED, stderr)
         self.assertNotIn("Skipping", stderr)
 
     def test_force(self):
