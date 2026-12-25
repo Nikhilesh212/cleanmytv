@@ -127,6 +127,32 @@ class ScenarioTest(unittest.TestCase):
         self.assertEqual(trace.perfetto_config(LONG_PACKAGE, 16384), CONFIG_LONG)
 
 
+class LauncherComponentTest(unittest.TestCase):
+    """The launcher's HOME activity: as the TV resolves it, else the class every applicationId keeps (#3703)."""
+
+    def component(self, answer, package):
+        calls = []
+        def shell(command):
+            calls.append(command)
+            return answer
+        found = trace.launcher_component(shell, package)
+        self.assertEqual(1, len(calls), calls)
+        self.assertIn(f"-c android.intent.category.HOME {package}", calls[0])
+        return found
+
+    def test_the_tv_s_answer_is_taken(self):
+        self.assertEqual(LAUNCHER, self.component(f"priority=0 preferredOrder=0\n{LAUNCHER}\n", "com.gathin.tvhome"))
+
+    def test_a_tv_that_resolves_nothing_gets_the_class_under_another_id(self):
+        # -PlauncherApplicationId=com.coocaa.tvhome moves the package, not the class: com.coocaa.tvhome/.MainActivity
+        # names a class that is not in the APK.
+        self.assertEqual("com.coocaa.tvhome/com.gathin.tvhome.MainActivity",
+                         self.component("No activity found\n", "com.coocaa.tvhome"))
+
+    def test_a_tv_that_resolves_nothing_gets_the_default_build_s_class(self):
+        self.assertEqual("com.gathin.tvhome/com.gathin.tvhome.MainActivity", self.component("", "com.gathin.tvhome"))
+
+
 class ArgumentTest(unittest.TestCase):
     def parse_error(self, argv):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:

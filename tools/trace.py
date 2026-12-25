@@ -285,6 +285,17 @@ def record_one(dev, setup, steps, package, out_path, run_shell=None):
     return size
 
 
+def launcher_component(shell, package):
+    """The package's HOME activity as the TV resolves it, else the launcher's class under that package.
+
+    The class is com.gathin.tvhome.MainActivity under every applicationId launcher/app/build.gradle builds with
+    (-PlauncherApplicationId), so `<package>/.MainActivity` named a class only the default build has (#3703).
+    """
+    home = shell("cmd package resolve-activity --brief -a android.intent.action.MAIN "
+                 f"-c android.intent.category.HOME {package}").strip().splitlines()
+    return home[-1].strip() if home and "/" in home[-1] else f"{package}/com.gathin.tvhome.MainActivity"
+
+
 def other_app(shell, package):
     """An app to leave Home for: the TV's Settings, else the first leanback app that isn't the launcher.
 
@@ -400,9 +411,7 @@ def main(argv=None):
         raise SystemExit(2) from error
     shell = lambda cmd: dev.shell(cmd, read_timeout_s=120.0)
     try:
-        home = shell("cmd package resolve-activity --brief -a android.intent.action.MAIN "
-                     f"-c android.intent.category.HOME {args.package}").strip().splitlines()
-        launcher = home[-1].strip() if home and "/" in home[-1] else f"{args.package}/.MainActivity"
+        launcher = launcher_component(shell, args.package)
         other = args.app
         if args.scenario in ("cold", "home") and not other:
             other = other_app(shell, args.package)
