@@ -42,6 +42,30 @@ class OverrideNoticeTest(home_guard.HomeGuardTest):
                 self.assertNotIn("stays off until it is", self.output(result),
                                  "only a run with an override on carries the note")
 
+    def test_force_home_0_is_ignored_and_the_home_guard_stays_on(self):
+        # Any value used to turn an override on, so FORCE_HOME=0 - which a reader takes for "off" - switched
+        # the Home guard off and disabled the only launcher. Only 1 turns one on, as build-and-install.sh
+        # reads its own switches (SKIP_BUILD, INPUT_KEY_SERVICE).
+        for entry in self.entries():
+            with self.subTest(entry=entry):
+                self.tv()
+                result, sent = self.disable(entry, extra_env={"FORCE_HOME": "0"})
+                self.assertEqual(result.returncode, 0, self.output(result))
+                self.assertNotIn(f"pm disable-user --user 0 {home_guard.STOCK}", sent,
+                                 "FORCE_HOME=0 switched the Home guard off")
+                self.assertIn(f"Skipping {home_guard.STOCK}", self.output(result))
+                self.assertNotIn("safety check it overrides stays off", self.output(result))
+
+    def test_an_override_set_to_anything_but_1_is_named_as_ignored(self):
+        for entry in self.entries():
+            for override in OVERRIDES:
+                for value in ("0", "true"):
+                    with self.subTest(entry=entry, override=override, value=value):
+                        self.tv()
+                        result, _ = self.disable(entry, extra_env={override: value})
+                        self.assertIn(f"{override}={value} is ignored", self.output(result))
+                        self.assertIn(f"only {override}=1 turns", self.output(result))
+
     def test_the_powershell_note_says_how_to_clear_the_override(self):
         if not home_guard.PWSH:
             raise unittest.SkipTest("the PowerShell twin needs pwsh on PATH")
