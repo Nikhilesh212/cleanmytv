@@ -1,13 +1,18 @@
 name: Add-ons
 
-# Builds only what changed under addons/. Separate from CI on purpose: an add-on can't block or
-# slow the launcher's build, and the launcher's size gate never sees add-on code.
+# Tests and builds only what changed under addons/. Separate from CI on purpose: an add-on can't block or
+# slow the launcher's build, and the launcher's size gate never sees add-on code. Some add-ons' gradlew runs
+# launcher/gradlew, so a change to the launcher's wrapper tests those too. Once a week, and by hand
+# (workflow_dispatch), it tests and builds every add-on, so one that broke without a change of its own shows up.
 on:
   pull_request:
-    paths: ["addons/**"]
+    paths: ["addons/**", "launcher/gradle/**", "launcher/gradlew*"]
   push:
     branches: [main]
-    paths: ["addons/**"]
+    paths: ["addons/**", "launcher/gradle/**", "launcher/gradlew*"]
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -27,16 +32,26 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           packages: platforms;android-34 build-tools;34.0.0
-      - name: Build each add-on that changed
+      - name: Test and build each add-on that changed
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          EVENT: ${{ github.event_name }}
         run: |
-          changed=$(git diff --name-only "$BASE" HEAD -- addons | awk -F/ 'NF>2 {print $2}' | sort -u)
+          if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then
+            changed=$(ls -d addons/*/ | cut -d/ -f2)
+          else
+            changed=$(git diff --name-only "$BASE" HEAD -- addons | awk -F/ 'NF>2 {print $2}' | sort -u)
+            if [ -n "$(git diff --name-only "$BASE" HEAD -- launcher/gradle 'launcher/gradlew*')" ]; then
+              changed=$(printf '%s\n' $changed $(grep -l 'launcher/gradlew' addons/*/gradlew | cut -d/ -f2) | sort -u)
+            fi
+          fi
           [ -z "$changed" ] && { echo "no add-on changed"; exit 0; }
+          failed=""
           for a in $changed; do
             [ -d "addons/$a" ] || continue
             [ -f "addons/$a/gradlew" ] || { echo "addons/$a has no gradlew"; exit 1; }
             echo "::group::addons/$a"
-            (cd "addons/$a" && chmod +x gradlew && ./gradlew --no-daemon assembleRelease)
+            (cd "addons/$a" && chmod +x gradlew && ./gradlew --no-daemon testReleaseUnitTest assembleRelease) || failed="$failed $a"
             echo "::endgroup::"
           done
+          [ -z "$failed" ] || { echo "::error::these add-ons failed their unit tests or build:$failed"; exit 1; }
